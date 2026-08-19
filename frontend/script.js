@@ -1,5 +1,5 @@
 (function () {
-  const API_URL = "http://127.0.0.1:5000";
+  const API_URL = "https://caption-craft-backend-2vrk.onrender.com";
 
   const STYLES = [
     { id: "casual", label: "Casual" },
