@@ -1,21 +1,36 @@
 import os
 import time
 
+# ============================================================
+# IMPORTANT: LIMIT CPU THREADS BEFORE HEAVY PYTORCH WORK
+# ============================================================
+
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+
+import torch
+
+torch.set_num_threads(1)
+
+try:
+    torch.set_num_interop_threads(1)
+except RuntimeError:
+    pass
+
+import torch.nn as nn
+import torch.nn.functional as F
+
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 
 from werkzeug.utils import secure_filename
-
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 
 from torchvision import transforms
 from PIL import Image
 
 
 # ============================================================
-# 1. APPLICATION CONFIGURATION
+# APPLICATION CONFIGURATION
 # ============================================================
 
 BASE_DIR = os.path.dirname(
@@ -34,16 +49,13 @@ MODEL_PATH = os.path.join(
 
 app = Flask(__name__)
 
-# Allow requests from the Vercel frontend.
-# This can be restricted to the final Vercel URL later.
+# Allow Vercel frontend to communicate with Render backend.
 CORS(app)
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
-# Maximum uploaded image size: 10 MB
-app.config["MAX_CONTENT_LENGTH"] = (
-    10 * 1024 * 1024
-)
+# Maximum upload size: 10 MB
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 
 os.makedirs(
     UPLOAD_FOLDER,
@@ -52,33 +64,41 @@ os.makedirs(
 
 
 # ============================================================
-# 2. DEVICE
+# DEVICE
 # ============================================================
 
 device = torch.device("cpu")
 
 
-print("=" * 60)
-print("CAPTIONCRAFT")
-print("=" * 60)
+print("=" * 60, flush=True)
+print("CAPTIONCRAFT", flush=True)
+print("=" * 60, flush=True)
 
 print(
-    f"Device: {device}"
+    f"Device: {device}",
+    flush=True
 )
 
 print(
-    f"Model path: {MODEL_PATH}"
+    f"PyTorch CPU threads: {torch.get_num_threads()}",
+    flush=True
 )
 
 print(
-    f"Model exists: {os.path.exists(MODEL_PATH)}"
+    f"Model path: {MODEL_PATH}",
+    flush=True
 )
 
-print("=" * 60)
+print(
+    f"Model exists: {os.path.exists(MODEL_PATH)}",
+    flush=True
+)
+
+print("=" * 60, flush=True)
 
 
 # ============================================================
-# 3. LOAD MODEL
+# LOAD MODEL
 # ============================================================
 
 if not os.path.exists(MODEL_PATH):
@@ -90,19 +110,17 @@ if not os.path.exists(MODEL_PATH):
 
 checkpoint = torch.load(
     MODEL_PATH,
-    map_location=device
+    map_location="cpu"
 )
 
 
 word2idx = checkpoint["word2idx"]
-
 idx2word = checkpoint["idx2word"]
-
 style2idx = checkpoint["style2idx"]
 
 
 # ============================================================
-# 4. CNN
+# CNN
 # ============================================================
 
 class CNN(nn.Module):
@@ -123,9 +141,7 @@ class CNN(nn.Module):
 
             nn.ReLU(),
 
-            nn.MaxPool2d(
-                2
-            ),
+            nn.MaxPool2d(2),
 
             nn.Conv2d(
                 16,
@@ -137,9 +153,7 @@ class CNN(nn.Module):
 
             nn.ReLU(),
 
-            nn.MaxPool2d(
-                2
-            ),
+            nn.MaxPool2d(2),
 
             nn.Flatten(),
 
@@ -147,27 +161,20 @@ class CNN(nn.Module):
                 32 * 16 * 16,
                 128
             )
-
         )
 
-    def forward(
-        self,
-        x
-    ):
+    def forward(self, x):
 
         return self.conv(x)
 
 
 # ============================================================
-# 5. DECODER
+# DECODER
 # ============================================================
 
 class Decoder(nn.Module):
 
-    def __init__(
-        self,
-        vocab_size
-    ):
+    def __init__(self, vocab_size):
 
         super().__init__()
 
@@ -210,20 +217,20 @@ class Decoder(nn.Module):
         style_vec = (
             style_vec
             .unsqueeze(1)
-            .repeat(
-                1,
+            .expand(
+                -1,
                 embeddings.size(1),
-                1
+                -1
             )
         )
 
         features = (
             features
             .unsqueeze(1)
-            .repeat(
-                1,
+            .expand(
+                -1,
                 embeddings.size(1),
-                1
+                -1
             )
         )
 
@@ -236,29 +243,20 @@ class Decoder(nn.Module):
             dim=2
         )
 
-        out, _ = self.lstm(
-            x
-        )
+        out, _ = self.lstm(x)
 
-        return self.fc(
-            out
-        )
+        return self.fc(out)
 
 
 # ============================================================
-# 6. CREATE MODEL
+# CREATE MODEL
 # ============================================================
 
-encoder = CNN().to(
-    device
-)
+encoder = CNN()
 
 decoder = Decoder(
     len(word2idx)
-).to(
-    device
 )
-
 
 encoder.load_state_dict(
     checkpoint["encoder"]
@@ -268,135 +266,121 @@ decoder.load_state_dict(
     checkpoint["decoder"]
 )
 
-
 encoder.eval()
 decoder.eval()
 
 
+# Release checkpoint container after loading weights.
+del checkpoint
+
+
 print(
-    "Model loaded successfully."
+    "Model loaded successfully.",
+    flush=True
 )
 
 print(
-    f"Vocabulary size: {len(word2idx)}"
+    f"Vocabulary size: {len(word2idx)}",
+    flush=True
 )
 
 print(
-    f"Styles: {style2idx}"
+    f"Styles: {style2idx}",
+    flush=True
 )
 
-print("=" * 60)
+print("=" * 60, flush=True)
 
 
 # ============================================================
-# 7. IMAGE TRANSFORM
+# IMAGE TRANSFORM
 # ============================================================
 
 transform = transforms.Compose([
-
-    transforms.Resize(
-        (
-            64,
-            64
-        )
-    ),
-
+    transforms.Resize((64, 64)),
     transforms.ToTensor()
-
 ])
 
 
 # ============================================================
-# 8. CAPTION GENERATION
+# CAPTION GENERATION
 # ============================================================
 
+@torch.inference_mode()
 def generate_caption(
     image,
     style_id
 ):
 
-    image = transform(
+    image_tensor = transform(
         image
     ).unsqueeze(0)
 
-    image = image.to(
-        device
+    # CNN inference
+    features = encoder(
+        image_tensor
     )
 
     style_tensor = torch.tensor(
         [style_id],
-        dtype=torch.long,
-        device=device
+        dtype=torch.long
+    )
+
+    input_word = torch.zeros(
+        (1, 1),
+        dtype=torch.long
     )
 
     caption = []
 
-    input_word = torch.zeros(
-        (
-            1,
-            1
-        ),
-        dtype=torch.long,
-        device=device
-    )
+    for _ in range(10):
 
-    with torch.no_grad():
-
-        features = encoder(
-            image
+        output = decoder(
+            features,
+            input_word,
+            style_tensor
         )
 
-        for _ in range(10):
+        probs = F.softmax(
+            output[0, -1],
+            dim=0
+        )
 
-            output = decoder(
-                features,
-                input_word,
-                style_tensor
-            )
+        word_idx = torch.multinomial(
+            probs,
+            1
+        ).item()
 
-            probs = F.softmax(
-                output[0, -1],
-                dim=0
-            )
+        word = idx2word.get(
+            word_idx,
+            ""
+        )
 
-            word_idx = torch.multinomial(
-                probs,
-                1
-            ).item()
+        if not word:
+            break
 
-            word = idx2word.get(
-                word_idx,
-                ""
-            )
+        if word == "<pad>":
+            break
 
-            if word == "":
-                break
+        caption.append(word)
 
-            # Don't add padding token
-            if word == "<pad>":
-                break
+        input_word = torch.tensor(
+            [[word_idx]],
+            dtype=torch.long
+        )
 
-            caption.append(
-                word
-            )
+    # Release request-local tensors.
+    del features
+    del style_tensor
+    del input_word
+    del output
+    del probs
 
-            input_word = torch.tensor(
-                [
-                    [
-                        word_idx
-                    ]
-                ],
-                dtype=torch.long,
-                device=device
-            )
-
-    return " ".join(
-        caption
-    )
+    return " ".join(caption)
 
 
 # ============================================================
-# 9. HEALTH CHECK
+# HEALTH CHECK
 # ============================================================
 
 @app.route(
@@ -405,16 +389,14 @@ def generate_caption(
 )
 def health():
 
-    return jsonify(
-        {
-            "status": "healthy",
-            "model_loaded": True
-        }
-    )
+    return jsonify({
+        "status": "healthy",
+        "model_loaded": True
+    })
 
 
 # ============================================================
-# 10. GENERATE CAPTIONS
+# GENERATE CAPTIONS
 # ============================================================
 
 @app.route(
@@ -423,28 +405,21 @@ def health():
 )
 def generate_captions():
 
-    # --------------------------------------------------------
-    # Start end-to-end server-side timer
-    # --------------------------------------------------------
+    end_to_end_start = time.perf_counter()
 
-    end_to_end_start = (
-        time.perf_counter()
-    )
+    image = None
 
     try:
 
         # ----------------------------------------------------
-        # IMAGE VALIDATION
+        # CHECK IMAGE
         # ----------------------------------------------------
 
         if "image" not in request.files:
 
-            return jsonify(
-                {
-                    "error":
-                    "No image uploaded"
-                }
-            ), 400
+            return jsonify({
+                "error": "No image uploaded"
+            }), 400
 
 
         file = request.files["image"]
@@ -452,16 +427,13 @@ def generate_captions():
 
         if file.filename == "":
 
-            return jsonify(
-                {
-                    "error":
-                    "Invalid file"
-                }
-            ), 400
+            return jsonify({
+                "error": "Invalid file"
+            }), 400
 
 
         # ----------------------------------------------------
-        # STYLE
+        # GET STYLE
         # ----------------------------------------------------
 
         style = request.form.get(
@@ -475,13 +447,11 @@ def generate_captions():
             style = "casual"
 
 
-        style_id = style2idx[
-            style
-        ]
+        style_id = style2idx[style]
 
 
         # ----------------------------------------------------
-        # SAVE IMAGE
+        # SECURE FILENAME
         # ----------------------------------------------------
 
         filename = secure_filename(
@@ -491,12 +461,9 @@ def generate_captions():
 
         if not filename:
 
-            return jsonify(
-                {
-                    "error":
-                    "Invalid filename"
-                }
-            ), 400
+            return jsonify({
+                "error": "Invalid filename"
+            }), 400
 
 
         filepath = os.path.join(
@@ -505,9 +472,11 @@ def generate_captions():
         )
 
 
-        file.save(
-            filepath
-        )
+        # ----------------------------------------------------
+        # SAVE FILE
+        # ----------------------------------------------------
+
+        file.save(filepath)
 
 
         # ----------------------------------------------------
@@ -516,51 +485,41 @@ def generate_captions():
 
         image = Image.open(
             filepath
-        ).convert(
-            "RGB"
-        )
+        ).convert("RGB")
 
 
         # ----------------------------------------------------
-        # GENERATE 4 CAPTIONS
+        # GENERATE FOUR CAPTIONS
         # ----------------------------------------------------
 
         captions = []
 
-
         for _ in range(4):
 
-            captions.append(
-                {
-                    "caption":
-                        generate_caption(
-                            image,
-                            style_id
-                        ),
-
-                    "hashtags":
-                        f"#{style} #ai #caption"
-                }
+            caption = generate_caption(
+                image,
+                style_id
             )
+
+            captions.append({
+                "caption": caption,
+                "hashtags":
+                    f"#{style} #ai #caption"
+            })
 
 
         # ----------------------------------------------------
-        # END-TO-END LATENCY
+        # LATENCY
         # ----------------------------------------------------
 
         end_to_end_latency_ms = (
-
             time.perf_counter()
             -
             end_to_end_start
-
         ) * 1000
 
 
-        # ----------------------------------------------------
         # TERMINAL ONLY
-        # ----------------------------------------------------
-
         print(
             f"End-to-End Latency: "
             f"{end_to_end_latency_ms:.2f} ms",
@@ -568,30 +527,17 @@ def generate_captions():
         )
 
 
-        # ----------------------------------------------------
-        # RESPONSE
-        # ----------------------------------------------------
-
-        return jsonify(
-            {
-                "captions":
-                    captions
-            }
-        )
+        return jsonify({
+            "captions": captions
+        })
 
 
     except Exception as e:
 
-        # ----------------------------------------------------
-        # END-TO-END LATENCY FOR FAILED REQUEST
-        # ----------------------------------------------------
-
         end_to_end_latency_ms = (
-
             time.perf_counter()
             -
             end_to_end_start
-
         ) * 1000
 
 
@@ -601,23 +547,30 @@ def generate_captions():
             flush=True
         )
 
-
         print(
-            f"Error: {str(e)}",
+            f"Generate Error: {str(e)}",
             flush=True
         )
 
 
-        return jsonify(
-            {
-                "error":
-                    str(e)
-            }
-        ), 500
+        return jsonify({
+            "error": str(e)
+        }), 500
+
+
+    finally:
+
+        # Close PIL image to release memory.
+        if image is not None:
+
+            try:
+                image.close()
+            except Exception:
+                pass
 
 
 # ============================================================
-# 11. DELETE UPLOADED FILE
+# DELETE UPLOADED FILE
 # ============================================================
 
 @app.route(
@@ -642,40 +595,29 @@ def delete_file():
             filename
         )
 
-
         filepath = os.path.join(
             app.config["UPLOAD_FOLDER"],
             filename
         )
 
+        if os.path.exists(filepath):
 
-        if os.path.exists(
-            filepath
-        ):
-
-            os.remove(
-                filepath
-            )
+            os.remove(filepath)
 
 
-    return jsonify(
-        {
-            "status":
-                "deleted"
-        }
-    )
+    return jsonify({
+        "status": "deleted"
+    })
 
 
 # ============================================================
-# 12. SERVE UPLOADED FILES
+# SERVE UPLOADED FILES
 # ============================================================
 
 @app.route(
     "/uploads/<filename>"
 )
-def uploaded_file(
-    filename
-):
+def uploaded_file(filename):
 
     return send_from_directory(
         app.config["UPLOAD_FOLDER"],
@@ -684,7 +626,7 @@ def uploaded_file(
 
 
 # ============================================================
-# 13. APPLICATION START
+# LOCAL / RENDER START
 # ============================================================
 
 if __name__ == "__main__":
@@ -695,7 +637,6 @@ if __name__ == "__main__":
             5000
         )
     )
-
 
     app.run(
         host="0.0.0.0",
