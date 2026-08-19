@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caption Craft — AI-Powered Instagram Captions</title>
+  <meta name="description" content="Generate scroll-stopping Instagram captions from your photos using AI." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <div class="navbar-inner">
+      <div class="logo-wrap">
+        <!-- New Square Rounded Logo Icon -->
+        <div class="logo-icon-square">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+        </div>
+        <span class="logo-text">Caption Craft</span>
+      </div>
+
+      <button id="themeToggle" class="theme-toggle">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <section class="hero">
+    <h2>Craft perfect <span class="gradient-text">captions</span><br/>for your posts</h2>
+    <p>Upload a photo and let AI generate scroll-stopping captions in seconds.</p>
+  </section>
+
+  <!-- Main -->
+  <main class="main-content">
+
+    <!-- Upload Card -->
+    <div class="card-craft">
+      <input type="file" id="fileInput" accept="image/*" class="hidden" />
+
+      <div id="uploadZone" class="upload-zone">
+        <div class="upload-icon">
+          <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="none" width="30" height="30">
+            <g fill="#E11584">
+              <path d="M4.24 5.8a.75.75 0 001.06-.04l1.95-2.1v6.59a.75.75 0 001.5 0V3.66l1.95 2.1a.75.75 0 101.1-1.02l-3.25-3.5a.75.75 0 00-1.101.001L4.2 4.74a.75.75 0 00.04 1.06z"/>
+              <path d="M1.75 9a.75.75 0 01.75.75v3c0 .414.336.75.75.75h9.5a.75.75 0 00.75-.75v-3a.75.75 0 011.5 0v3A2.25 2.25 0 0112.75 15h-9.5A2.25 2.25 0 011 12.75v-3A.75.75 0 011.75 9z"/>
+            </g>
+          </svg>
+        </div>
+
+        <h3>Drop your image here</h3>
+        <p>or click to browse • JPG, PNG, WEBP</p>
+      </div>
+
+      <div id="previewWrap" class="hidden">
+        <img id="previewImg" class="image-preview" alt="Upload preview" />
+
+        <div class="image-actions">
+          <button id="changeBtn" class="btn-outline">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;">
+              <path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"></path>
+              <path d="m21 15-5-5L5 21"></path>
+              <circle cx="9" cy="9" r="2"></circle>
+              <line x1="19" y1="3" x2="19" y2="9"></line>
+              <line x1="16" y1="6" x2="22" y2="6"></line>
+            </svg>
+            Change Photo
+          </button>
+
+          <button id="deleteBtn" class="btn-outline btn-delete">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              <line x1="10" y1="11" x2="10" y2="17"></line>
+              <line x1="14" y1="11" x2="14" y2="17"></line>
+            </svg>
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Style Selector -->
+    <div class="style-section">
+      <label>Choose caption style</label>
+      <div id="styleChips" class="style-chips"></div>
+    </div>
+
+    <!-- Generate Button -->
+    <button id="generateBtn" class="btn-instagram">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px;">
+        <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
+        <path d="M19 3v4"></path>
+        <path d="M17 5h4"></path>
+        <path d="M5 17v4"></path>
+        <path d="M3 19h4"></path>
+      </svg>
+      Generate Captions
+    </button>
+
+    <!-- Captions Output -->
+    <div id="captionsArea" class="captions-area"></div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    Made with <span class="gradient-text">♥</span> by <span class="gradient-text">Caption Craft</span>
+  </footer>
+
+  <!-- Toast -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
