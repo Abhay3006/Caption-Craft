@@ -2,7 +2,7 @@ import os
 import time
 
 # ============================================================
-# IMPORTANT: LIMIT CPU THREADS BEFORE HEAVY PYTORCH WORK
+# CPU / PYTORCH OPTIMIZATION
 # ============================================================
 
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -47,6 +47,7 @@ MODEL_PATH = os.path.join(
     "style_caption_model.pth"
 )
 
+
 app = Flask(__name__)
 
 # Allow Vercel frontend to communicate with Render backend.
@@ -54,8 +55,9 @@ CORS(app)
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
-# Maximum upload size: 10 MB
+# Maximum image upload size: 10 MB
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+
 
 os.makedirs(
     UPLOAD_FOLDER,
@@ -163,6 +165,7 @@ class CNN(nn.Module):
             )
         )
 
+
     def forward(self, x):
 
         return self.conv(x)
@@ -198,6 +201,7 @@ class Decoder(nn.Module):
             128,
             vocab_size
         )
+
 
     def forward(
         self,
@@ -258,6 +262,7 @@ decoder = Decoder(
     len(word2idx)
 )
 
+
 encoder.load_state_dict(
     checkpoint["encoder"]
 )
@@ -266,11 +271,13 @@ decoder.load_state_dict(
     checkpoint["decoder"]
 )
 
+
 encoder.eval()
 decoder.eval()
 
 
-# Release checkpoint container after loading weights.
+# Release checkpoint dictionary after loading
+# the model weights.
 del checkpoint
 
 
@@ -303,80 +310,177 @@ transform = transforms.Compose([
 
 
 # ============================================================
-# CAPTION GENERATION
+# BATCHED CAPTION GENERATION
 # ============================================================
 
 @torch.inference_mode()
-def generate_caption(
+def generate_captions_batch(
     image,
-    style_id
+    style_id,
+    num_captions=4,
+    max_length=10
 ):
+
+    # --------------------------------------------------------
+    # IMAGE -> CNN FEATURES
+    # --------------------------------------------------------
 
     image_tensor = transform(
         image
     ).unsqueeze(0)
 
-    # CNN inference
+
+    # One CNN inference for the image.
     features = encoder(
         image_tensor
     )
 
-    style_tensor = torch.tensor(
-        [style_id],
+
+    # --------------------------------------------------------
+    # DUPLICATE FEATURES FOR CAPTION BATCH
+    # --------------------------------------------------------
+
+    features = features.expand(
+        num_captions,
+        -1
+    ).contiguous()
+
+
+    # --------------------------------------------------------
+    # STYLE BATCH
+    # --------------------------------------------------------
+
+    style_tensor = torch.full(
+        (num_captions,),
+        style_id,
         dtype=torch.long
     )
+
+
+    # --------------------------------------------------------
+    # INITIAL TOKEN
+    # --------------------------------------------------------
 
     input_word = torch.zeros(
-        (1, 1),
+        (num_captions, 1),
         dtype=torch.long
     )
 
-    caption = []
 
-    for _ in range(10):
+    # --------------------------------------------------------
+    # CAPTION STORAGE
+    # --------------------------------------------------------
 
+    captions = [
+        []
+        for _ in range(num_captions)
+    ]
+
+
+    finished = torch.zeros(
+        num_captions,
+        dtype=torch.bool
+    )
+
+
+    # --------------------------------------------------------
+    # BATCHED DECODING
+    # --------------------------------------------------------
+
+    for _ in range(max_length):
+
+        # One decoder call processes all four captions.
         output = decoder(
             features,
             input_word,
             style_tensor
         )
 
+
+        # Get probability distribution for the
+        # last generated token of each caption.
         probs = F.softmax(
-            output[0, -1],
-            dim=0
+            output[:, -1, :],
+            dim=1
         )
 
-        word_idx = torch.multinomial(
+
+        # Sample one token for every caption
+        # simultaneously.
+        next_words = torch.multinomial(
             probs,
-            1
-        ).item()
-
-        word = idx2word.get(
-            word_idx,
-            ""
+            num_samples=1
         )
 
-        if not word:
+
+        # ----------------------------------------------------
+        # PROCESS EACH CAPTION
+        # ----------------------------------------------------
+
+        for i in range(num_captions):
+
+            if finished[i]:
+
+                continue
+
+
+            word_idx = next_words[
+                i,
+                0
+            ].item()
+
+
+            word = idx2word.get(
+                word_idx,
+                ""
+            )
+
+
+            if not word or word == "<pad>":
+
+                finished[i] = True
+
+                continue
+
+
+            captions[i].append(
+                word
+            )
+
+
+        # Stop if every caption has finished.
+        if finished.all():
+
             break
 
-        if word == "<pad>":
-            break
 
-        caption.append(word)
+        # Generated words become the input
+        # for the next decoding step.
+        input_word = next_words
 
-        input_word = torch.tensor(
-            [[word_idx]],
-            dtype=torch.long
-        )
 
-    # Release request-local tensors.
+    # --------------------------------------------------------
+    # CLEANUP
+    # --------------------------------------------------------
+
+    del image_tensor
     del features
     del style_tensor
     del input_word
     del output
     del probs
+    del next_words
+    del finished
 
-    return " ".join(caption)
+
+    # --------------------------------------------------------
+    # RETURN CAPTION STRINGS
+    # --------------------------------------------------------
+
+    return [
+        " ".join(words)
+        for words in captions
+    ]
 
 
 # ============================================================
@@ -447,7 +551,9 @@ def generate_captions():
             style = "casual"
 
 
-        style_id = style2idx[style]
+        style_id = style2idx[
+            style
+        ]
 
 
         # ----------------------------------------------------
@@ -473,10 +579,12 @@ def generate_captions():
 
 
         # ----------------------------------------------------
-        # SAVE FILE
+        # SAVE IMAGE
         # ----------------------------------------------------
 
-        file.save(filepath)
+        file.save(
+            filepath
+        )
 
 
         # ----------------------------------------------------
@@ -489,37 +597,47 @@ def generate_captions():
 
 
         # ----------------------------------------------------
-        # GENERATE FOUR CAPTIONS
+        # GENERATE FOUR CAPTIONS AS ONE BATCH
         # ----------------------------------------------------
 
-        captions = []
-
-        for _ in range(4):
-
-            caption = generate_caption(
-                image,
-                style_id
+        generated_captions = (
+            generate_captions_batch(
+                image=image,
+                style_id=style_id,
+                num_captions=4,
+                max_length=10
             )
+        )
 
-            captions.append({
+
+        # ----------------------------------------------------
+        # FORMAT RESPONSE
+        # ----------------------------------------------------
+
+        captions = [
+            {
                 "caption": caption,
                 "hashtags":
                     f"#{style} #ai #caption"
-            })
+            }
+            for caption in generated_captions
+        ]
 
 
         # ----------------------------------------------------
-        # LATENCY
+        # END-TO-END LATENCY
         # ----------------------------------------------------
 
         end_to_end_latency_ms = (
             time.perf_counter()
-            -
-            end_to_end_start
+            - end_to_end_start
         ) * 1000
 
 
-        # TERMINAL ONLY
+        # IMPORTANT:
+        # This is printed ONLY in the backend terminal /
+        # Render logs. It is NOT returned to the frontend.
+
         print(
             f"End-to-End Latency: "
             f"{end_to_end_latency_ms:.2f} ms",
@@ -534,10 +652,13 @@ def generate_captions():
 
     except Exception as e:
 
+        # ----------------------------------------------------
+        # ERROR LATENCY
+        # ----------------------------------------------------
+
         end_to_end_latency_ms = (
             time.perf_counter()
-            -
-            end_to_end_start
+            - end_to_end_start
         ) * 1000
 
 
@@ -546,6 +667,7 @@ def generate_captions():
             f"{end_to_end_latency_ms:.2f} ms",
             flush=True
         )
+
 
         print(
             f"Generate Error: {str(e)}",
@@ -560,12 +682,18 @@ def generate_captions():
 
     finally:
 
-        # Close PIL image to release memory.
+        # ----------------------------------------------------
+        # CLOSE IMAGE
+        # ----------------------------------------------------
+
         if image is not None:
 
             try:
+
                 image.close()
+
             except Exception:
+
                 pass
 
 
@@ -595,14 +723,18 @@ def delete_file():
             filename
         )
 
+
         filepath = os.path.join(
             app.config["UPLOAD_FOLDER"],
             filename
         )
 
+
         if os.path.exists(filepath):
 
-            os.remove(filepath)
+            os.remove(
+                filepath
+            )
 
 
     return jsonify({
@@ -637,6 +769,7 @@ if __name__ == "__main__":
             5000
         )
     )
+
 
     app.run(
         host="0.0.0.0",
